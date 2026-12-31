@@ -1,0 +1,4 @@
+{
+  "title": "TaxiLibre",
+  "description": "Ride-hailing platform: passenger web, driver web, admin dashboard and real-time backend (Express + Socket.io, PostgreSQL/PostGIS, Redis)."
+}
