@@ -4,30 +4,81 @@ const crypto = require('crypto')
 
 const rand = () => crypto.randomBytes(24).toString('hex')
 
+// Parse a KEY=VALUE dotenv file into a plain object (missing file => {})
+const parseEnv = (text) => {
+  const out = {}
+  if (!text) return out
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const i = line.indexOf('=')
+    if (i === -1) continue
+    out[line.slice(0, i).trim()] = line.slice(i + 1).trim()
+  }
+  return out
+}
+
 module.exports = {
   run: [
     {
-      // Docker is required for PostgreSQL/PostGIS and Redis
+      // Docker is required for PostgreSQL/PostGIS and Redis.
+      // Bash syntax (>/dev/null, || { ...; }) requires Pinokio's bundled bash on Windows.
       method: "shell.run",
       params: {
-        message: "docker info > /dev/null 2>&1 || { printf \"Error%s\\n\" \": Docker is not installed or not running. Install Docker Desktop and start it, then retry Install.\"; exit 1; }"
+        shell: "bash",
+        message: "docker info > /dev/null 2>&1 || { printf \"Error%s\\n\" \": Docker is not installed or not running. Install and start Docker Desktop, then retry Install.\"; exit 1; }"
       }
     },
     {
+      // Fetch the app sources idempotently:
+      //  - keep an existing app/ clone (use Update to pull new commits)
+      //  - prefer the local checkout when present (it may contain unpushed commits)
+      //  - otherwise clone from GitHub
       method: "shell.run",
       params: {
-        message: "if [ -d \"/c/Users/shams/Desktop/taxilibre/.git\" ]; then git clone \"C:/Users/shams/Desktop/taxilibre\" app; else git clone https://github.com/shopdstok/taxilibre.git app; fi"
+        shell: "bash",
+        message: [
+          "if [ -d app/.git ]; then",
+          "  echo 'app/ already cloned - skipping clone (run Update to fetch changes)'",
+          "elif [ -d /c/Users/shams/Desktop/taxilibre/.git ]; then",
+          "  git clone \"C:/Users/shams/Desktop/taxilibre\" app",
+          "else",
+          "  git clone https://github.com/shopdstok/taxilibre.git app",
+          "fi"
+        ]
       }
     },
     {
-      // Generate .env files (gitignored, so they must be created here)
-      method: async (req, ondata, kernel) => {
-        const app = path.resolve(req.cwd, "app")
-        const pgPassword = rand()
-        const redisPassword = rand()
-        const jwtSecret = rand()
-        const jwtRefreshSecret = rand()
-        const origins = "http://localhost:5173,http://localhost:3001,http://localhost:5174"
+      // Generate .env files (gitignored upstream, so they must be created here).
+      // Existing secrets are preserved on re-install: rotating POSTGRES_PASSWORD
+      // would lock the installer out of the persisted Postgres volume, whose role
+      // password is only set when the data directory is first initialized.
+      method: async (req, ondata) => {
+        const root = path.resolve(req.cwd)
+        const app = path.join(root, "app")
+
+        const prevRoot = parseEnv(await fs.promises.readFile(path.join(app, ".env"), "utf8").catch(() => ""))
+        const prevBackend = parseEnv(await fs.promises.readFile(path.join(app, "backend", ".env"), "utf8").catch(() => ""))
+
+        const pgPassword = prevBackend.DB_PASSWORD || prevRoot.POSTGRES_PASSWORD || rand()
+        const redisPassword = prevBackend.REDIS_PASSWORD || prevRoot.REDIS_PASSWORD || rand()
+        const jwtSecret = prevBackend.JWT_SECRET || rand()
+        const jwtRefreshSecret = prevBackend.JWT_REFRESH_SECRET || rand()
+
+        // All the origins the Vite dev servers can be reached from:
+        // localhost + 127.0.0.1 on the fixed ports, plus Pinokio's https://<port>.localhost proxy.
+        const canonicalOrigins = [
+          "http://localhost:5173", "http://127.0.0.1:5173",
+          "http://localhost:3001", "http://127.0.0.1:3001",
+          "http://localhost:5174", "http://127.0.0.1:5174",
+          "https://5173.localhost", "https://3001.localhost", "https://5174.localhost"
+        ]
+        const previousOrigins = [prevBackend.CORS_ORIGINS, prevBackend.CORS_ORIGIN, prevRoot.CORS_ORIGINS]
+          .filter(Boolean)
+          .flatMap((value) => value.split(","))
+          .map((value) => value.trim())
+          .filter(Boolean)
+        const origins = [...new Set([...canonicalOrigins, ...previousOrigins])].join(",")
 
         const rootEnv = [
           "NODE_ENV=development",
@@ -40,7 +91,8 @@ module.exports = {
           ""
         ].join("\n")
 
-        // database/init.sql requires PostGIS, missing from the stock postgres image
+        // database/init.sql requires PostGIS; the stock postgres image lacks it.
+        // (The upstream compose already pins a PostGIS image, this override keeps it explicit.)
         const composeOverride = [
           "services:",
           "  db:",
@@ -74,11 +126,25 @@ module.exports = {
           ""
         ].join("\n")
 
-        const frontendEnv = [
-          "VITE_API_BASE_URL=http://localhost:3003",
-          "VITE_API_URL=http://localhost:3003",
-          "VITE_SOCKET_URL=http://localhost:3003",
-          "VITE_WS_URL=http://localhost:3003",
+        // Passenger and admin clients prefix their calls with /api/v1 themselves,
+        // so their base URL is the backend origin only.
+        const webEnv = [
+          "VITE_API_BASE_URL=http://127.0.0.1:3003",
+          "VITE_API_URL=http://127.0.0.1:3003",
+          "VITE_SOCKET_URL=http://127.0.0.1:3003",
+          "VITE_WS_URL=http://127.0.0.1:3003",
+          "VITE_ENV=development",
+          ""
+        ].join("\n")
+
+        // The driver client appends /auth/... (no /api/v1) to VITE_API_URL and its
+        // Vite dev server proxies /api -> the backend. A relative /api/v1 base keeps
+        // calls same-origin, which avoids every CORS/host mismatch in dev.
+        const driverEnv = [
+          "VITE_API_BASE_URL=/api/v1",
+          "VITE_API_URL=/api/v1",
+          "VITE_SOCKET_URL=http://127.0.0.1:3003",
+          "VITE_WS_URL=http://127.0.0.1:3003",
           "VITE_ENV=development",
           ""
         ].join("\n")
@@ -86,10 +152,12 @@ module.exports = {
         await fs.promises.writeFile(path.join(app, ".env"), rootEnv)
         await fs.promises.writeFile(path.join(app, "docker-compose.override.yml"), composeOverride)
         await fs.promises.writeFile(path.join(app, "backend", ".env"), backendEnv)
-        for (const web of ["passenger-web", "driver-web", "admin-dashboard"]) {
-          await fs.promises.writeFile(path.join(app, "apps", web, ".env"), frontendEnv)
-        }
-        ondata({ raw: "Environment files generated" })
+        await fs.promises.writeFile(path.join(app, "apps", "passenger-web", ".env"), webEnv)
+        await fs.promises.writeFile(path.join(app, "apps", "admin-dashboard", ".env"), webEnv)
+        await fs.promises.writeFile(path.join(app, "apps", "driver-web", ".env"), driverEnv)
+
+        const reused = prevBackend.DB_PASSWORD || prevRoot.POSTGRES_PASSWORD
+        ondata({ raw: reused ? "Environment files updated (existing secrets preserved)" : "Environment files generated" })
         return { ok: true }
       }
     },

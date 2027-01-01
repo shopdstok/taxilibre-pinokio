@@ -1,0 +1,15 @@
+ENVIRONMENT
+node_modules
+# Cloned application repository (created by install.js)
+/app/
+venv
+.env
+.*
+~*
+/logs/
+/cache/
+/AGENTS.md
+/CLAUDE.md
+/GEMINI.md
+/QWEN.md
+/SPEC.md

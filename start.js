@@ -4,6 +4,7 @@ module.exports = {
     {
       method: "shell.run",
       params: {
+        shell: "bash",
         path: "app",
         message: "docker info > /dev/null 2>&1 || { printf \"Error%s\\n\" \": Docker is not running. Start Docker Desktop, then retry Start.\"; exit 1; }; docker compose up -d --wait"
       }
