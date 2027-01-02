@@ -134,6 +134,13 @@ module.exports = {
           "VITE_SOCKET_URL=http://127.0.0.1:3003",
           "VITE_WS_URL=http://127.0.0.1:3003",
           "VITE_ENV=development",
+          // Firebase Auth config (public, safe to commit)
+          "VITE_FIREBASE_API_KEY=AIzaSyCxaKUjY7JxOXt1sdF4IjrGo8fFtRuWS3Q",
+          "VITE_FIREBASE_AUTH_DOMAIN=taxilibre-a0f78422.firebaseapp.com",
+          "VITE_FIREBASE_PROJECT_ID=taxilibre-a0f78422",
+          "VITE_FIREBASE_STORAGE_BUCKET=taxilibre-a0f78422.firebasestorage.app",
+          "VITE_FIREBASE_MESSAGING_SENDER_ID=369166732726",
+          "VITE_FIREBASE_APP_ID=1:369166732726:web:7c152efcf038b809244517",
           ""
         ].join("\n")
 
@@ -146,6 +153,13 @@ module.exports = {
           "VITE_SOCKET_URL=http://127.0.0.1:3003",
           "VITE_WS_URL=http://127.0.0.1:3003",
           "VITE_ENV=development",
+          // Firebase Auth config (public, safe to commit)
+          "VITE_FIREBASE_API_KEY=AIzaSyCxaKUjY7JxOXt1sdF4IjrGo8fFtRuWS3Q",
+          "VITE_FIREBASE_AUTH_DOMAIN=taxilibre-a0f78422.firebaseapp.com",
+          "VITE_FIREBASE_PROJECT_ID=taxilibre-a0f78422",
+          "VITE_FIREBASE_STORAGE_BUCKET=taxilibre-a0f78422.firebasestorage.app",
+          "VITE_FIREBASE_MESSAGING_SENDER_ID=369166732726",
+          "VITE_FIREBASE_APP_ID=1:369166732726:web:7c152efcf038b809244517",
           ""
         ].join("\n")
 
@@ -180,6 +194,14 @@ module.exports = {
       params: {
         path: "app/backend",
         message: "npm run migrate"
+      }
+    },
+    {
+      // Firebase Admin SDK is required for /auth/firebase/* routes.
+      method: "shell.run",
+      params: {
+        path: "app/backend",
+        message: "npm install firebase-admin --no-audit --no-fund"
       }
     },
     {
